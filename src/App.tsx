@@ -172,15 +172,18 @@ export default function App() {
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
     cancelDuneMomentum();
     gesture.handleTouchStart(e);
-  }, [gesture, cancelDuneMomentum]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cancelDuneMomentum]);
 
   const handleTouchMove = useCallback((e: React.TouchEvent) => {
     gesture.handleTouchMove(e);
-  }, [gesture]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleTouchEnd = useCallback(() => {
     gesture.handleTouchEnd();
-  }, [gesture]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleEnter = useCallback(() => {
     setCurtainOpen(true);
@@ -241,6 +244,7 @@ export default function App() {
       onPointerMove={handlePointerMove}
       onWheel={handleWheel}
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
       {/* ── 3D Canvas ─────────────────────────────────── */}
