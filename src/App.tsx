@@ -1,8 +1,9 @@
-import { Suspense, useEffect, useRef, useState, useCallback, type PointerEvent, type TouchEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, useCallback, type PointerEvent } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useMotionValue, useTransform, animate } from 'motion/react';
 import { useAppStore, Section, type ProjectDetail } from './store/useAppStore';
 import Scene from './components/Scene';
+import { useGesture } from './hooks/useGesture';
 
 /* ─── Helpers ──────────────────────────────────────────── */
 function useIsMobile() {
@@ -41,7 +42,9 @@ export default function App() {
   const isMobile = useIsMobile();
   const [cursor, setCursor] = useState({ x: 0.5, y: 0.5 });
   const wheelLock = useRef(false);
-  const touchStart = useRef<{ y: number; time: number } | null>(null);
+  const dragOffset = useMotionValue(0);
+  const sectionOpacity = useTransform(dragOffset, [-120, -40, 0, 40, 120], [0.3, 0.9, 1, 0.9, 0.3]);
+  const duneMomentum = useRef<number | null>(null);
 
   const handlePointerMove = (e: PointerEvent) => {
     if (isMobile) return;
@@ -58,7 +61,7 @@ export default function App() {
     }
     setTransitioning(true);
     setSection(target);
-    setTimeout(() => setTransitioning(false), 900);
+    setTimeout(() => setTransitioning(false), 700);
   }, [section, transitioning, setSection, setTransitioning, setExploringDune, setDuneProgress]);
 
   /* ── Wheel Handler (desktop) ───────────────────────── */
@@ -90,45 +93,94 @@ export default function App() {
     }
   }, [isMobile, section, exploringDune, duneProgress, activeProject, goToSection, setDuneProgress, setExploringDune]);
 
-  /* ── Touch Handler (mobile swipe) ──────────────────── */
-  const handleTouchStart = useCallback((e: TouchEvent) => {
-    touchStart.current = { y: e.touches[0].clientY, time: Date.now() };
+  /* ── iOS-style Touch Gesture (mobile) ──────────────── */
+  const cancelDuneMomentum = useCallback(() => {
+    if (duneMomentum.current !== null) {
+      cancelAnimationFrame(duneMomentum.current);
+      duneMomentum.current = null;
+    }
   }, []);
 
-  const handleTouchEnd = useCallback((e: TouchEvent) => {
-    if (!touchStart.current || activeProject) return;
-    const endY = e.changedTouches[0].clientY;
-    const deltaY = touchStart.current.y - endY;
-    const elapsed = Date.now() - touchStart.current.time;
-    touchStart.current = null;
-
-    // Require minimum swipe distance and speed
-    const absDelta = Math.abs(deltaY);
-    if (absDelta < 40 || elapsed > 800) return;
-
-    // Dune exploration: swipe controls camera
-    if (exploringDune && section === Section.GALLERY) {
-      const delta = deltaY > 0 ? 0.06 : -0.06;
-      const next = Math.max(0, Math.min(1, duneProgress + delta));
-      setDuneProgress(next);
-      if (next >= 0.98) {
-        setExploringDune(false);
-        setDuneProgress(0);
-        goToSection(Section.ABOUT);
+  const gesture = useGesture({
+    threshold: 30,
+    velocityThreshold: 0.15,
+    onSwipe: useCallback((direction: number, velocity: number) => {
+      // Dune exploration: swipe drives camera continuously
+      if (exploringDune && section === Section.GALLERY) {
+        // Apply momentum to dune progress
+        cancelDuneMomentum();
+        const speed = Math.min(velocity * 0.12, 0.08) * direction;
+        let currentSpeed = speed;
+        const decay = 0.96;
+        const step = () => {
+          const store = useAppStore.getState();
+          const next = Math.max(0, Math.min(1, store.duneProgress + currentSpeed));
+          setDuneProgress(next);
+          currentSpeed *= decay;
+          if (next >= 0.98) {
+            cancelDuneMomentum();
+            setExploringDune(false);
+            setDuneProgress(0);
+            goToSection(Section.ABOUT);
+            return;
+          }
+          if (Math.abs(currentSpeed) > 0.0005) {
+            duneMomentum.current = requestAnimationFrame(step);
+          } else {
+            duneMomentum.current = null;
+          }
+        };
+        duneMomentum.current = requestAnimationFrame(step);
+        return;
       }
-      return;
-    }
 
-    // Normal section navigation
-    if (wheelLock.current) return;
-    wheelLock.current = true;
-    setTimeout(() => { wheelLock.current = false; }, 900);
-    const direction = deltaY > 0 ? 1 : -1;
-    const next = section + direction;
-    if (next >= 0 && next <= Section.CONTACT) {
-      goToSection(next as Section);
-    }
-  }, [section, exploringDune, duneProgress, activeProject, goToSection, setDuneProgress, setExploringDune]);
+      // Normal section navigation with velocity-based transition
+      if (wheelLock.current || activeProject) return;
+      wheelLock.current = true;
+      setTimeout(() => { wheelLock.current = false; }, 600);
+      const next = section + direction;
+      if (next >= 0 && next <= Section.CONTACT) {
+        goToSection(next as Section);
+      }
+    }, [section, exploringDune, activeProject, goToSection, setDuneProgress, setExploringDune, cancelDuneMomentum]),
+
+    onDrag: useCallback((offset: number) => {
+      // In dune mode, map drag to continuous camera movement
+      if (exploringDune && section === Section.GALLERY) {
+        cancelDuneMomentum();
+        const sensitivity = 0.0008;
+        const store = useAppStore.getState();
+        const next = Math.max(0, Math.min(1, store.duneProgress + offset * sensitivity));
+        setDuneProgress(next);
+        if (next >= 0.98) {
+          setExploringDune(false);
+          setDuneProgress(0);
+          goToSection(Section.ABOUT);
+        }
+        return;
+      }
+      // For section nav: visual drag feedback
+      dragOffset.set(offset * 0.4);
+    }, [exploringDune, section, goToSection, setDuneProgress, setExploringDune, cancelDuneMomentum, dragOffset]),
+
+    onDragEnd: useCallback(() => {
+      // Snap drag offset back to 0
+      animate(dragOffset, 0, { type: 'spring', stiffness: 400, damping: 30 });
+    }, [dragOffset]),
+  });
+
+  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    cancelDuneMomentum();
+    gesture.handleTouchStart(e);
+  }, [gesture, cancelDuneMomentum]);
+
+  const handleTouchMove = useCallback((e: React.TouchEvent) => {
+    gesture.handleTouchMove(e);
+  }, [gesture]);
+
+  const handleTouchEnd = useCallback(() => {
+    gesture.handleTouchEnd();
+  }, [gesture]);
 
   const handleEnter = useCallback(() => {
     setCurtainOpen(true);
@@ -192,7 +244,10 @@ export default function App() {
       onTouchEnd={handleTouchEnd}
     >
       {/* ── 3D Canvas ─────────────────────────────────── */}
-      <div className="absolute inset-0 z-[1]">
+      <motion.div
+        className="absolute inset-0 z-[1]"
+        style={isMobile ? { y: dragOffset } : undefined}
+      >
         <Canvas
           gl={{ antialias: !isMobile, alpha: false }}
           dpr={isMobile ? [1, 1] : [1, 1.5]}
@@ -201,7 +256,7 @@ export default function App() {
             <Scene />
           </Suspense>
         </Canvas>
-      </div>
+      </motion.div>
 
       {/* ── Spotlight (desktop only) ──────────────────── */}
       {!isMobile && (
@@ -278,12 +333,28 @@ export default function App() {
         {exploringDune && (
           <motion.div key="dune-hud" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }}
             className="absolute bottom-8 left-1/2 -translate-x-1/2 z-[30] flex flex-col items-center gap-3 pointer-events-none">
-            <div className="w-40 md:w-48 h-[2px] bg-white/10 rounded-full overflow-hidden">
-              <motion.div className="h-full bg-[#c9a96e]/60 rounded-full" style={{ width: `${duneProgress * 100}%` }} />
+            {/* Progress bar */}
+            <div className="w-48 md:w-56 h-[2px] bg-white/10 rounded-full overflow-hidden">
+              <motion.div className="h-full rounded-full" style={{ width: `${duneProgress * 100}%`, background: 'linear-gradient(90deg, #c9a96e40, #c9a96e)' }} />
             </div>
-            <span className="text-credits text-[9px] text-white/25 tracking-[0.3em]">
-              {isMobile ? '滑动穿越沙丘' : '滚动穿越沙丘'}
+            {/* Percentage */}
+            <span className="font-mono text-[10px] text-[#c9a96e]/50">{Math.round(duneProgress * 100)}%</span>
+            <span className="text-credits text-[8px] md:text-[9px] text-white/20 tracking-[0.3em]">
+              {isMobile ? '持续滑动穿越沙丘' : '滚动穿越沙丘'}
             </span>
+            {/* Mobile: animated finger hint */}
+            {isMobile && duneProgress < 0.08 && (
+              <motion.div
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                transition={{ delay: 1, duration: 0.5 }}
+                className="mt-2"
+              >
+                <motion.svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c9a96e" strokeOpacity="0.3" strokeWidth="1.5" strokeLinecap="round"
+                  animate={{ y: [0, -10, 0] }} transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}>
+                  <path d="M12 19V5M5 12l7-7 7 7" />
+                </motion.svg>
+              </motion.div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -399,7 +470,8 @@ export default function App() {
       <AnimatePresence>
         {section === Section.MANIFESTO && entered && (
           <motion.section key="manifesto" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, y: -30 }}
-            transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: isMobile ? 0.5 : 0.8, ease: [0.22, 1, 0.36, 1] }}
+            style={isMobile ? { y: dragOffset, opacity: sectionOpacity } : undefined}
             className="absolute inset-0 z-[10] flex items-center justify-center pointer-events-none px-5 md:px-6">
             <div className="max-w-4xl mx-auto text-center">
               <motion.p className="text-credits text-[10px] text-[#c9a96e]/50 mb-4 md:mb-8"
@@ -426,7 +498,8 @@ export default function App() {
       <AnimatePresence>
         {section === Section.IDENTITY && entered && (
           <motion.section key="identity" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: isMobile ? 0.5 : 0.8, ease: [0.22, 1, 0.36, 1] }}
+            style={isMobile ? { y: dragOffset, opacity: sectionOpacity } : undefined}
             className="absolute inset-0 z-[10] flex items-center justify-center pointer-events-none px-5 md:px-6 overflow-y-auto">
             <div className="max-w-5xl mx-auto w-full py-24 md:py-0">
               {/* Mobile: vertical stack */}
@@ -500,9 +573,11 @@ export default function App() {
                 transition={{ delay: 0.3, duration: 0.8 }}>
                 <p className="text-credits text-[10px] text-[#c9a96e]/50 mb-3 md:mb-4">ACT III — EXHIBITION</p>
                 <h2 className="text-cinematic text-3xl sm:text-4xl md:text-6xl text-[#f5f0e8]/80 mb-3 md:mb-4">沙丘展厅</h2>
-                <p className="text-xs md:text-sm text-white/25 font-extralight mb-8 md:mb-10">四座石碑矗立在黑沙之上，每座都承载着一个作品</p>
+                <p className="text-xs md:text-sm text-white/25 font-extralight mb-8 md:mb-10 max-w-xs mx-auto">
+                  {isMobile ? '四座石碑矗立在黑沙之上，滑动手指穿越其间' : '四座石碑矗立在黑沙之上，每座都承载着一个作品'}
+                </p>
                 <motion.button type="button" onClick={enterDune}
-                  className="pointer-events-auto group inline-flex items-center gap-3 md:gap-4 border border-[#c9a96e]/25 bg-[#c9a96e]/[0.06] px-6 md:px-8 py-3 md:py-4 text-[10px] md:text-[11px] tracking-[0.2em] md:tracking-[0.3em] uppercase text-[#c9a96e]/80 hover:bg-[#c9a96e]/[0.15] hover:border-[#c9a96e]/50 active:bg-[#c9a96e]/[0.2] transition-all duration-500 cursor-pointer"
+                  className="pointer-events-auto group inline-flex items-center gap-3 md:gap-4 border border-[#c9a96e]/25 bg-[#c9a96e]/[0.06] px-7 md:px-8 py-3.5 md:py-4 text-[10px] md:text-[11px] tracking-[0.2em] md:tracking-[0.3em] uppercase text-[#c9a96e]/80 hover:bg-[#c9a96e]/[0.15] hover:border-[#c9a96e]/50 active:bg-[#c9a96e]/[0.2] transition-all duration-500 cursor-pointer"
                   whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
                   进入沙丘
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -511,13 +586,31 @@ export default function App() {
                 </motion.button>
               </motion.div>
             ) : (
-              <motion.div className="absolute top-6 md:top-8 left-1/2 -translate-x-1/2 text-center pointer-events-auto"
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }}>
-                <button type="button" onClick={exitDune}
-                  className="text-credits text-[10px] text-white/25 hover:text-[#c9a96e]/60 active:text-[#c9a96e]/80 transition-colors cursor-pointer tracking-[0.3em]">
-                  ← 退出沙丘
-                </button>
-              </motion.div>
+              <>
+                {/* Top bar with exit + section indicator */}
+                <motion.div className="absolute top-5 md:top-8 left-0 right-0 z-[30] flex items-center justify-between px-5 pointer-events-auto"
+                  initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3, duration: 0.5 }}>
+                  <button type="button" onClick={exitDune}
+                    className="flex items-center gap-2 text-credits text-[10px] text-white/30 hover:text-[#c9a96e]/60 active:text-[#c9a96e]/80 transition-colors cursor-pointer tracking-[0.15em]">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                      <path d="M19 12H5M12 19l-7-7 7-7" />
+                    </svg>
+                    退出
+                  </button>
+                  <span className="font-mono text-[10px] text-[#c9a96e]/40">{Math.round(duneProgress * 100)}%</span>
+                </motion.div>
+
+                {/* Monolith proximity hints (mobile only) */}
+                {isMobile && (
+                  <motion.div className="absolute top-1/2 -translate-y-1/2 right-4 z-[30] pointer-events-none"
+                    initial={{ opacity: 0 }} animate={{ opacity: duneProgress > 0.05 && duneProgress < 0.9 ? 1 : 0 }}
+                    transition={{ duration: 0.4 }}>
+                    <div className="flex flex-col items-center gap-1">
+                      <span className="text-[8px] text-white/15 tracking-[0.15em] rotate-90 origin-center translate-y-8">TAP STONE</span>
+                    </div>
+                  </motion.div>
+                )}
+              </>
             )}
           </motion.section>
         )}
@@ -564,7 +657,8 @@ export default function App() {
       <AnimatePresence>
         {section === Section.ABOUT && entered && (
           <motion.section key="about" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: isMobile ? 0.5 : 0.8, ease: [0.22, 1, 0.36, 1] }}
+            style={isMobile ? { y: dragOffset, opacity: sectionOpacity } : undefined}
             className="absolute inset-0 z-[10] flex items-center pointer-events-none px-5 md:px-16 lg:px-24 overflow-y-auto">
             <div className="max-w-5xl mx-auto w-full py-24 md:py-0">
               <motion.p className="text-credits text-[10px] text-[#c9a96e]/50 mb-4 md:mb-6"
@@ -610,7 +704,8 @@ export default function App() {
       <AnimatePresence>
         {section === Section.CONTACT && entered && (
           <motion.section key="contact" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: isMobile ? 0.5 : 1, ease: [0.22, 1, 0.36, 1] }}
+            style={isMobile ? { y: dragOffset, opacity: sectionOpacity } : undefined}
             className="absolute inset-0 z-[10] flex flex-col items-center justify-center pointer-events-none px-5 md:px-6">
             <motion.p className="text-credits text-[10px] text-[#c9a96e]/50 mb-8 md:mb-12"
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }}>ACT V — CREDITS</motion.p>

@@ -242,20 +242,28 @@ function DuneCamera() {
   const { camera } = useThree();
   const exploringDune = useAppStore((s) => s.exploringDune);
   const duneProgress = useAppStore((s) => s.duneProgress);
+  const timeRef = useRef(0);
 
   const START_Z = 22;
   const END_Z = -130;
   const START_Y = 6;
   const END_Y = 3.5;
 
-  useFrame(() => {
+  useFrame((state, delta) => {
     if (!exploringDune) return;
+    timeRef.current += delta;
     const t = duneProgress;
-    const targetZ = START_Z + (END_Z - START_Z) * t;
-    const targetY = START_Y + (END_Y - START_Y) * t;
-    camera.position.z = THREE.MathUtils.lerp(camera.position.z, targetZ, 0.06);
-    camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetY, 0.06);
-    camera.position.x = THREE.MathUtils.lerp(camera.position.x, Math.sin(t * Math.PI * 3) * 1.5, 0.04);
+    const smoothT = t * t * (3 - 2 * t); // smoothstep for eased camera feel
+
+    const targetZ = START_Z + (END_Z - START_Z) * smoothT;
+    const targetY = START_Y + (END_Y - START_Y) * smoothT;
+    // Faster lerp on mobile for more responsive feel
+    const lerpFactor = isMobile ? 0.1 : 0.06;
+    camera.position.z = THREE.MathUtils.lerp(camera.position.z, targetZ, lerpFactor);
+    camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetY, lerpFactor);
+    // Gentle sinusoidal sway for cinematic feel
+    const sway = Math.sin(t * Math.PI * 3) * 1.5 + Math.sin(timeRef.current * 0.4) * 0.15;
+    camera.position.x = THREE.MathUtils.lerp(camera.position.x, sway, 0.04);
     const lookY = 3 + t * 1;
     const lookZ = camera.position.z - 20;
     camera.lookAt(0, lookY, lookZ);

@@ -136,9 +136,28 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  /* Prevent pull-to-refresh interference */
+  /* Prevent pull-to-refresh and rubber-banding */
   html, body {
     overscroll-behavior: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Fix viewport for iOS Safari */
+  #root {
+    position: fixed;
+    inset: 0;
+    overscroll-behavior: none;
+  }
+
+  /* Remove tap highlight for cleaner interactions */
+  button, a, [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* Smoother transitions on mobile */
+  * {
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
