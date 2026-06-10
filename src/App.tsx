@@ -45,6 +45,7 @@ export default function App() {
   const dragOffset = useMotionValue(0);
   const sectionOpacity = useTransform(dragOffset, [-120, -40, 0, 40, 120], [0.3, 0.9, 1, 0.9, 0.3]);
   const duneMomentum = useRef<number | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const handlePointerMove = (e: PointerEvent) => {
     if (isMobile) return;
@@ -169,21 +170,37 @@ export default function App() {
     }, [dragOffset]),
   });
 
-  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+  const handleTouchStart = useCallback((e: TouchEvent) => {
     cancelDuneMomentum();
     gesture.handleTouchStart(e);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cancelDuneMomentum]);
 
-  const handleTouchMove = useCallback((e: React.TouchEvent) => {
+  const handleTouchMove = useCallback((e: TouchEvent) => {
+    e.preventDefault();
     gesture.handleTouchMove(e);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleTouchEnd = useCallback(() => {
+  const handleTouchEnd = useCallback((e: TouchEvent) => {
+    e.preventDefault();
     gesture.handleTouchEnd();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* ── Native touch listeners (passive: false for preventDefault) ── */
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || !isMobile) return;
+    el.addEventListener('touchstart', handleTouchStart, { passive: false });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchend', handleTouchEnd, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', handleTouchEnd);
+    };
+  }, [isMobile, handleTouchStart, handleTouchMove, handleTouchEnd]);
 
   const handleEnter = useCallback(() => {
     setCurtainOpen(true);
@@ -240,12 +257,11 @@ export default function App() {
 
   return (
     <div
+      ref={rootRef}
       className="w-full h-screen bg-[#030303] text-[#f5f0e8] overflow-hidden relative font-sans film-grain"
+      style={{ touchAction: 'none' }}
       onPointerMove={handlePointerMove}
       onWheel={handleWheel}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
     >
       {/* ── 3D Canvas ─────────────────────────────────── */}
       <motion.div

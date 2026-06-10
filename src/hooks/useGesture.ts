@@ -49,7 +49,7 @@ export function useGesture(config: GestureConfig) {
 
   const velocityHistory = useRef<number[]>([]);
 
-  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+  const handleTouchStart = useCallback((e: TouchEvent) => {
     const touch = e.touches[0];
     const s = state.current;
     s.startY = touch.clientY;
@@ -63,7 +63,7 @@ export function useGesture(config: GestureConfig) {
     velocityHistory.current = [];
   }, []);
 
-  const handleTouchMove = useCallback((e: React.TouchEvent) => {
+  const handleTouchMove = useCallback((e: TouchEvent) => {
     const s = state.current;
     if (!s.isDragging) return;
 
