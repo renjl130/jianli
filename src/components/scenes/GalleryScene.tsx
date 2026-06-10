@@ -6,6 +6,8 @@ import { Text, Float, Stars, useCursor, useTexture } from '@react-three/drei';
 import { useAppStore, Section } from '../../store/useAppStore';
 import gsap from 'gsap';
 
+const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+
 /* ─── Project data (shared with App) ───────────────────── */
 const PROJECTS = [
   { id: 'brand-narrative', title: '品牌叙事系统', subtitle: 'Brand Narrative System', year: '2025', description: '为一家新消费品牌构建从视觉到内容的完整叙事框架。不是设计一个logo，而是设计一个世界。\n\n通过研究目标用户的情感触点，创造了一套以"仪式感"为核心的品牌语言，覆盖包装、空间、数字触点三个维度。', tags: ['品牌策划', '视觉系统', '内容叙事'], color: '#c9a96e' },
@@ -179,7 +181,8 @@ useTexture.preload('https://unpkg.com/three-globe/example/img/earth-blue-marble.
 function DunePlane() {
   const noise2D = useMemo(() => createNoise2D(), []);
   const geometry = useMemo(() => {
-    const geo = new THREE.PlaneGeometry(300, 600, 100, 100);
+    const seg = isMobile ? 50 : 100;
+    const geo = new THREE.PlaneGeometry(300, 600, seg, seg);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
@@ -203,7 +206,7 @@ function DunePlane() {
 
 /* ─── Floating Dust ────────────────────────────────────── */
 function FloatingDust() {
-  const count = 800;
+  const count = isMobile ? 300 : 800;
   const positions = useMemo(() => {
     const arr = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
@@ -276,7 +279,7 @@ export default function GalleryScene() {
 
       <Earth />
       <pointLight position={[-180, 160, -300]} intensity={35} color="#ddecff" distance={900} />
-      <Stars radius={160} depth={55} count={5000} factor={4} saturation={0} fade speed={1} />
+      <Stars radius={160} depth={55} count={isMobile ? 1500 : 5000} factor={4} saturation={0} fade speed={1} />
 
       <DunePlane />
 

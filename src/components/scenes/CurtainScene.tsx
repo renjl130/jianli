@@ -3,8 +3,10 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useAppStore, Section } from '../../store/useAppStore';
 
+const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+
 /* ─── Dust Particles ───────────────────────────────────── */
-function DustParticles({ count = 400, color = '#c9a96e', opacity = 0.35 }: {
+function DustParticles({ count = isMobile ? 150 : 400, color = '#c9a96e', opacity = 0.35 }: {
   count?: number; color?: string; opacity?: number;
 }) {
   const ref = useRef<THREE.Points>(null);

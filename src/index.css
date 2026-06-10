@@ -122,3 +122,28 @@
 .scroll-bounce {
   animation: scroll-bounce 2s ease-in-out infinite;
 }
+
+/* ── Mobile Optimizations ──────────────────────────────── */
+@media (max-width: 767px) {
+  /* Disable film grain on mobile for performance */
+  .film-grain::after {
+    animation: none;
+    opacity: 0.015;
+  }
+
+  /* Smoother touch scrolling in overflow areas */
+  .overflow-y-auto {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Prevent pull-to-refresh interference */
+  html, body {
+    overscroll-behavior: none;
+  }
+}
+
+/* ── Safe Area (notch phones) ──────────────────────────── */
+@supports (padding-top: env(safe-area-inset-top)) {
+  .safe-top { padding-top: env(safe-area-inset-top); }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+}
