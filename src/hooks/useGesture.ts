@@ -1,17 +1,10 @@
-import { useRef, useCallback } from 'react';
+import { useRef, useCallback, useEffect } from 'react';
 
 type GestureConfig = {
-  /** Minimum distance (px) to trigger a section change */
   threshold?: number;
-  /** Minimum velocity (px/ms) to trigger a section change even with short distance */
   velocityThreshold?: number;
-  /** Resistance factor when dragging past boundaries (0-1, lower = more resistance) */
-  edgeResistance?: number;
-  /** Callback when a swipe is detected: direction is 1 (next) or -1 (prev) */
   onSwipe?: (direction: number, velocity: number) => void;
-  /** Callback on every drag move with the current offset in px */
   onDrag?: (offset: number, velocity: number) => void;
-  /** Callback when drag ends */
   onDragEnd?: (velocity: number) => void;
 };
 
@@ -26,17 +19,22 @@ type GestureState = {
   isVertical: boolean | null;
 };
 
-const VELOCITY_SMOOTHING = 0.3;
-
 export function useGesture(config: GestureConfig) {
   const {
     threshold = 50,
     velocityThreshold = 0.3,
-    edgeResistance = 0.3,
     onSwipe,
     onDrag,
     onDragEnd,
   } = config;
+
+  // Store latest callbacks in refs so handlers never go stale
+  const onSwipeRef = useRef(onSwipe);
+  const onDragRef = useRef(onDrag);
+  const onDragEndRef = useRef(onDragEnd);
+  useEffect(() => { onSwipeRef.current = onSwipe; }, [onSwipe]);
+  useEffect(() => { onDragRef.current = onDrag; }, [onDrag]);
+  useEffect(() => { onDragEndRef.current = onDragEnd; }, [onDragEnd]);
 
   const state = useRef<GestureState>({
     startY: 0,
@@ -88,15 +86,14 @@ export function useGesture(config: GestureConfig) {
     const dt = Math.max(1, now - s.lastTime);
     const instantVelocity = deltaY / dt;
 
-    // Smooth velocity using exponential moving average
     velocityHistory.current.push(instantVelocity);
     if (velocityHistory.current.length > 5) velocityHistory.current.shift();
 
     s.lastY = touch.clientY;
     s.lastTime = now;
 
-    onDrag?.(deltaY, s.velocity);
-  }, [onDrag]);
+    onDragRef.current?.(deltaY, s.velocity);
+  }, []);
 
   const handleTouchEnd = useCallback(() => {
     const s = state.current;
@@ -116,12 +113,12 @@ export function useGesture(config: GestureConfig) {
     // Trigger swipe if velocity exceeds threshold or distance exceeds threshold
     if (absVelocity > velocityThreshold || Math.abs(totalDelta) > threshold) {
       const direction = s.velocity > 0 || totalDelta > 0 ? 1 : -1;
-      onSwipe?.(direction, absVelocity);
+      onSwipeRef.current?.(direction, absVelocity);
     }
 
-    onDragEnd?.(s.velocity);
+    onDragEndRef.current?.(s.velocity);
     velocityHistory.current = [];
-  }, [threshold, velocityThreshold, onSwipe, onDragEnd]);
+  }, [threshold, velocityThreshold]);
 
   return {
     handleTouchStart,
