@@ -188,17 +188,18 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* ── Native touch listeners (passive: false for preventDefault) ── */
+  /* ── Native touch listeners (capture phase, passive: false) ── */
   useEffect(() => {
     const el = rootRef.current;
     if (!el || !isMobile) return;
-    el.addEventListener('touchstart', handleTouchStart, { passive: false });
-    el.addEventListener('touchmove', handleTouchMove, { passive: false });
-    el.addEventListener('touchend', handleTouchEnd, { passive: false });
+    const opts: AddEventListenerOptions = { passive: false, capture: true };
+    el.addEventListener('touchstart', handleTouchStart, opts);
+    el.addEventListener('touchmove', handleTouchMove, opts);
+    el.addEventListener('touchend', handleTouchEnd, opts);
     return () => {
-      el.removeEventListener('touchstart', handleTouchStart);
-      el.removeEventListener('touchmove', handleTouchMove);
-      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchstart', handleTouchStart, true);
+      el.removeEventListener('touchmove', handleTouchMove, true);
+      el.removeEventListener('touchend', handleTouchEnd, true);
     };
   }, [isMobile, handleTouchStart, handleTouchMove, handleTouchEnd]);
 
